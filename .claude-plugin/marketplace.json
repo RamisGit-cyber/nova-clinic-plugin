@@ -1,0 +1,14 @@
+{
+  "name": "nova-clinic",
+  "description": "Nova Clinic — ИИ-помощник команды клиники",
+  "owner": {
+    "name": "Рамис Жолдошев"
+  },
+  "plugins": [
+    {
+      "name": "nova-clinic",
+      "source": "./plugins/nova-clinic",
+      "description": "Объясняет по-человечески, делает сам, ставит набор инструментов и следит за безопасностью данных клиники"
+    }
+  ]
+}

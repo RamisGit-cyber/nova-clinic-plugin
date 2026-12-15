@@ -1,0 +1,13 @@
+{
+  "name": "nova-clinic",
+  "version": "1.0.0",
+  "displayName": "Nova Clinic — ИИ-помощник команды",
+  "description": "Объясняет по-человечески, делает сам, ставит набор инструментов и следит за безопасностью данных клиники",
+  "author": {
+    "name": "Рамис Жолдошев"
+  },
+  "homepage": "https://github.com/RamisGit-cyber/nova-clinic-plugin",
+  "repository": "https://github.com/RamisGit-cyber/nova-clinic-plugin",
+  "license": "MIT",
+  "keywords": ["clinic", "mentor", "beginners", "russian", "security"]
+}
