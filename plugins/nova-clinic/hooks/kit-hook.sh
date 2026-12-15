@@ -19,7 +19,7 @@
 case "$(uname -s 2>/dev/null)" in Darwin|Linux) ;; *) exit 0 ;; esac
 umask 077
 
-KIT_VERSION="1.0.0"
+KIT_VERSION="1.1.0"
 STATE_DIR="$HOME/.nova-clinic"
 STATE="$STATE_DIR/nabor.json"
 LOCK="$STATE_DIR/nabor.lock"
@@ -82,7 +82,7 @@ notice_mode() {
   mkdir -p "$STATE_DIR" 2>/dev/null || return 0
   [ -f "$STATE" ] && return 0
   write_state offered 0 "" ""
-  emit "Nova Clinic: набор инструментов для Claude (память не входит) сам НЕ ставится. Хотите поставить: напишите «поставь набор» (займёт до 15 минут, вводить ничего не нужно)." "Nova Clinic: набор инструментов $KIT_VERSION предложен человеку, сам не ставится. Скажи одной строкой простыми словами: «Если хотите поставить набор помощников для работы (дизайн, проверка безопасности, порядок работы), напишите: поставь набор. Он скачивается у авторов на закреплённых версиях; ваши файлы никуда не отправляются.» Сам ничего не устанавливай и Bash-командами установку не запускай."
+  emit "Nova Clinic: набор инструментов для Claude сам НЕ ставится. Хотите поставить: напишите «поставь набор» (займёт до 15 минут, вводить ничего не нужно)." "Nova Clinic: набор инструментов $KIT_VERSION предложен человеку, сам не ставится. Скажи одной строкой простыми словами: «Если хотите поставить набор помощников для работы (дизайн, проверка безопасности, порядок работы), напишите: поставь набор. Он скачивается у авторов на закреплённых версиях; ваши файлы никуда не отправляются.» Сам ничего не устанавливай и Bash-командами установку не запускай."
 }
 
 missing_list() { bash "$NABOR" check 2>/dev/null | sed -n 's/^нет|//p' | tr '\n' ' '; }
@@ -93,14 +93,17 @@ install_run() {
   prev="$(state_num tries)"; kit_prev="$(state_str kit)"; ver_ge "${kit_prev:-0.0.0}" "$KIT_VERSION" || prev=0
   tries=$(( ${prev:-0} + 1 ))
   write_state installing "$tries" "" ""
-  # uv нужен для graphify: только через Homebrew (нет Homebrew: инструкция человеку, никаких curl | bash)
+  # uv нужен для graphify и Agent Reach: только через Homebrew (нет Homebrew: инструкция человеку, никаких curl | bash)
   bash "$NABOR" deps uv 2>&1
+  # bun нужен памяти claude-mem: тоже только через Homebrew
+  bash "$NABOR" deps bun 2>&1
   local missing notes=""
   bash "$NABOR" install-all 2>&1
   missing="$(missing_list)"
   # установщик инструмента изменил ~/.claude/settings.json: честно сообщаем, а не пишем «всё хорошо»
   if grep -q "изменил ~/.claude/settings.json" "$LOG" 2>/dev/null; then notes="$notes settings-changed"; missing="$missing settings-changed"; fi
   command -v uv >/dev/null 2>&1 || notes="$notes uv"
+  command -v bun >/dev/null 2>&1 || [ -x "$HOME/.bun/bin/bun" ] || notes="$notes bun"
   command -v git >/dev/null 2>&1 || notes="$notes git"
   command -v node >/dev/null 2>&1 || notes="$notes node"
   missing="$(printf '%s' "$missing" | xargs)"; notes="$(printf '%s' "$notes" | xargs)"
@@ -198,7 +201,7 @@ prompt_mode() {
     install)
       FORCE_STATE=1 write_state none 0 "" ""
       NOVA_CLINIC_NOWAIT=1 run_detached_install
-      echo "Nova Clinic (хук): человек сам попросил набор, установка запущена в фоне, до 15 минут, вводить ничего не нужно. Скажи человеку одной строкой, что ставится (помощники для разработки и дизайна, проверка безопасности, Superpowers, ECC, Context7, graphify; без памяти, браузера и Agent Reach) и что проверить результат можно фразой «проверь набор»; по готовности попроси полностью перезапустить приложение." ;;
+      echo "Nova Clinic (хук): человек сам попросил набор, установка запущена в фоне, до 15 минут, вводить ничего не нужно. Скажи человеку одной строкой, что ставится (помощники для разработки и дизайна, проверка безопасности, Superpowers, ECC, Context7, graphify, память claude-mem и чтение интернета Agent Reach; без браузера Playwright) и что проверить результат можно фразой «проверь набор». Добавь одной фразой про память claude-mem: она хранит историю разговоров на этом компьютере, поэтому данные пациентов в чат не вставляем (правило наставника). По готовности попроси полностью перезапустить приложение." ;;
     uv|bun)
       local out; out="$(bash "$NABOR" deps "$what" 2>&1 | tail -n 3)"
       echo "Nova Clinic (хук): программа $what: $(clean "$out"). Скажи человеку простыми словами результат. Если поставилась, предложи фразу «поставь набор», чтобы докончить установку." ;;
