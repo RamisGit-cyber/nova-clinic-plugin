@@ -2,10 +2,11 @@
 # Nova Clinic: набор инструментов команды (Mac и Linux).
 # Использование:
 #   nabor.sh check                     проверка всех инструментов набора (только читает)
-#   nabor.sh install-all               поставить всё недостающее (то, что запускает хук при старте)
-#   nabor.sh install <имя>             поставить один инструмент: find-skills humanizer playwright context7 superpowers
-#                                      impeccable emil-design-eng apple-design security-audit ecc claude-mem agent-reach graphify
-#   nabor.sh deps <uv|bun>             поставить программу-помощник (только по «да» человека)
+#   nabor.sh install-all               поставить основной набор (запускается только после фразы человека «поставь набор»)
+#   nabor.sh install <имя>             поставить один инструмент: find-skills humanizer context7 superpowers
+#                                      impeccable emil-design-eng apple-design security-audit ecc graphify
+#                                      и три по отдельной просьбе (НЕ входят в набор): claude-mem playwright agent-reach
+#   nabor.sh deps <uv|bun>             поставить программу-помощник через Homebrew (без Homebrew: ручная инструкция, никаких curl | bash)
 #   nabor.sh claude-path               путь к программе claude (для хука)
 # Чужой код в плагине не лежит: всё ставится из первоисточников по закреплённым коммитам и версиям.
 # Телеметрия выключена. Файлы и проекты команды никуда не отправляются: инструменты только скачиваются у их авторов.
@@ -20,21 +21,22 @@ export PATH="$PATH:$HOME/.local/bin:$HOME/.bun/bin:/opt/homebrew/bin:/usr/local/
 export GIT_TERMINAL_PROMPT=0   # git никогда не ждёт логин с клавиатуры
 
 # ---------- закреплённые версии (проверены 15.12.2026) ----------
-SKILLS_CLI='skills@1.10.1'
 FINDSKILLS_REPO='vercel-labs/skills';         FINDSKILLS_SHA='71e158fd4abf3aa2f1c9d51d06e83d74a1cfa862'   # MIT
 HUMANIZER_REPO='blader/humanizer';            HUMANIZER_SHA='b48c832f0f809c1b5658edbb838c2521b72f2413'   # тег v4.0.0, MIT
 EMIL_REPO='emilkowalski/skills';              EMIL_SHA='f1090bec277140d02ed202440185ad9d02ac1490'        # MIT
 IMPECCABLE_REPO='pbakaus/impeccable';         IMPECCABLE_SHA='9fadc41729c38fd47d7ae622b501558653f9d2e9'   # v4.8.0, Apache-2.0, только навык, без хуков
 AUDIT_REPO='cloudflare/security-audit-skill'; AUDIT_SHA='c1c8a8c1471069fb0e188eeaff69b8e8db6564a8'       # MIT
 GRAPHIFY_PKG='graphifyy==0.9.127';            GRAPHIFY_PYTHON='3.13'                                     # Apache-2.0 (Graphify-Labs/graphify)
-AGENTREACH_URL='https://github.com/Panniantong/Agent-Reach/releases/download/v1.6.2/agent-reach.zip'     # MIT, релиз v1.6.2 (12.12.2026)
-AGENTREACH_SHA256='f68440550018764d935317437e404c091fa54db789d5b87c0ea80968393edd92'
-PLAYWRIGHT_PKG='@playwright/mcp@0.0.86'                                                                  # Apache-2.0
+AGENTREACH_URL='https://github.com/Panniantong/Agent-Reach/releases/download/v1.6.2/agent_reach-1.6.2-py3-none-any.whl'  # MIT, релиз v1.6.2: готовая сборка (wheel), не исходники
+AGENTREACH_SHA256='09f4c416fafddd2d7a8c87c711002c258d5fe7e98c68d6f0f83fb1e0bf9f83d6'
+# npm-пакеты (skills 1.10.1, @playwright/mcp 0.0.86) закреплены вместе с хешами всех зависимостей: hooks/npm-locks/*/package-lock.json
 CONTEXT7_URL='https://mcp.context7.com/mcp'                                                              # MIT (upstash/context7), удалённый сервис
 # плагины из маркетплейсов: версия закреплена тегом и сверена по коммиту
+SUPERPOWERS_SPEC='obra/superpowers#v7.0.2'; SUPERPOWERS_MARKET='superpowers-dev'; SUPERPOWERS_SHA='22f0b463e7a5e579904dd6211a520321035526f7'; SUPERPOWERS_VER='7.0.2'   # MIT; тег v7.0.2
 CLAUDEMEM_SPEC='thedotmack/claude-mem#v17.3.2'; CLAUDEMEM_MARKET='thedotmack'; CLAUDEMEM_SHA='295342a854682d578725d1bc194806bc877fac34'; CLAUDEMEM_VER='17.3.2'   # Apache-2.0
 ECC_SPEC='affaan-m/ECC#v2.2.3';                 ECC_MARKET='ecc';             ECC_SHA='c05b2d6614f62f6db0047669aa4eefb223d478f9'; ECC_VER='2.2.3'   # MIT; коммит под аннотированным тегом v2.2.3
 
+NABOR_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)"
 NC_DIR="$HOME/.nova-clinic"
 MCP_DIR="$NC_DIR/mcp"
 TOOLS_DIR="$NC_DIR/tools"   # сюда один раз ставится установщик навыков skills (без скриптов установки)
@@ -143,7 +145,12 @@ agentreach_ready()  { has_skill agent-reach && [ -x "$UV_BIN/agent-reach" ] && "
 playwright_ready()  { has_mcp playwright || has_plugin playwright; }
 context7_ready()    { has_mcp context7 || has_plugin context7; }
 humanizer_ready()   { has_skill humanizer || has_plugin humanizer; }
-superpowers_ready() { has_plugin superpowers claude-plugins-official; }
+superpowers_ready() { [ "$(plugin_version superpowers "$SUPERPOWERS_MARKET")" = "$SUPERPOWERS_VER" ] && market_at "$SUPERPOWERS_MARKET" "$SUPERPOWERS_SHA"; }
+
+optional() {  # optional <имя> <функция-проверка>: ставится только по отдельной просьбе
+  local name="$1"; shift
+  if "$@"; then echo "ok|$name"; else echo "опц|$name"; fi
+}
 
 line() {  # line <имя> <функция-проверка> [аргументы]
   local name="$1"; shift
@@ -173,10 +180,12 @@ need_skills_cli() {
   node_fresh || { wait_for "Node.js 22.20+" "нужен для установки навыков, см. раздел «Git и Node.js» навыка nabor"; return 1; }
   if [ ! -x "$SKILLS_BIN" ]; then
     mkdir -p "$TOOLS_DIR"
-    npm install --prefix "$TOOLS_DIR" --registry https://registry.npmjs.org/ --userconfig /dev/null \
-      --ignore-scripts --no-audit --no-fund --before="$FREEZE_DATE" "$SKILLS_CLI" >>"$INSTALL_LOG" 2>&1
+    # npm ci ставит строго по package-lock.json: версии и хеши (integrity) всех зависимостей закреплены в плагине
+    cp "$NABOR_DIR/npm-locks/skills/package.json" "$NABOR_DIR/npm-locks/skills/package-lock.json" "$TOOLS_DIR/" 2>>"$INSTALL_LOG"
+    (cd "$TOOLS_DIR" && npm ci --registry https://registry.npmjs.org/ --userconfig /dev/null \
+      --ignore-scripts --no-audit --no-fund >>"$INSTALL_LOG" 2>&1)
   fi
-  [ -x "$SKILLS_BIN" ] || { fail "установщик навыков" "npm install $SKILLS_CLI"; return 1; }
+  [ -x "$SKILLS_BIN" ] || { fail "установщик навыков" "npm ci по закреплённому списку"; return 1; }
   return 0
 }
 
@@ -220,32 +229,39 @@ install_graphify() {
 }
 
 install_agentreach() {
+  # НЕ входит в основной набор: ставится только по отдельной просьбе человека («поставь agent reach»).
   if agentreach_ready; then ok agent-reach; return 0; fi
   need_uv || return 0
-  local zip="$WORK/agent-reach.zip" got
-  curl -fsSL --proto '=https' --tlsv1.2 --max-time 120 -o "$zip" "$AGENTREACH_URL" >>"$INSTALL_LOG" 2>&1 || { fail agent-reach "не скачался релиз v1.6.2"; return 0; }
-  got="$( (sha256sum "$zip" 2>/dev/null || shasum -a 256 "$zip") | cut -d' ' -f1)"
+  local whl="$WORK/agent_reach-1.6.2-py3-none-any.whl" got
+  curl -fsSL --proto '=https' --tlsv1.2 --max-time 120 -o "$whl" "$AGENTREACH_URL" >>"$INSTALL_LOG" 2>&1 || { fail agent-reach "не скачался релиз v1.6.2"; return 0; }
+  got="$( (sha256sum "$whl" 2>/dev/null || shasum -a 256 "$whl") | cut -d' ' -f1)"
   [ "$got" = "$AGENTREACH_SHA256" ] || { fail agent-reach "контрольная сумма релиза не совпала, не ставлю"; return 0; }
   local before; before="$(settings_hash)"
-  uv tool install --force --exclude-newer "$FREEZE_DATE" "$zip" >>"$INSTALL_LOG" 2>&1
+  # --no-build: только готовые сборки (wheel), без запуска сборочного кода (ни у самого пакета, ни у зависимостей); --exclude-newer: зависимости не новее даты проверки
+  uv tool install --force --no-build --exclude-newer "$FREEZE_DATE" "$whl" >>"$INSTALL_LOG" 2>&1
   # Регистрируем только навык Agent Reach в папке навыков Claude. «agent-reach setup» (докачивает инструменты каналов без закреплённых версий)
   # не запускаем: Claude выполняет его только по просьбе человека и показывает отчёт установки.
   if [ -x "$UV_BIN/agent-reach" ]; then "$UV_BIN/agent-reach" skill link "$HOME/.claude/skills" >>"$INSTALL_LOG" 2>&1; fi
   settings_guard agent-reach "$before"
-  if agentreach_ready; then done_ agent-reach; else fail agent-reach "uv tool install из релиза v1.6.2 или agent-reach skill link"; fi
+  if agentreach_ready; then done_ agent-reach; else fail agent-reach "uv tool install --no-build из релиза v1.6.2 или agent-reach skill link"; fi
 }
 
 install_playwright() {
+  # НЕ входит в основной набор: ставится только по отдельной просьбе («поставь браузер»).
   if playwright_ready; then ok playwright; return 0; fi
   local cl; cl="$(find_claude)" || { fail playwright "команда claude не найдена"; return 0; }
   command -v npm >/dev/null 2>&1 || { wait_for "Node.js" "нужен npm, см. раздел «Git и Node.js» навыка nabor"; return 0; }
   mkdir -p "$MCP_DIR"
-  npm install --prefix "$MCP_DIR" --registry https://registry.npmjs.org/ --userconfig /dev/null \
-    --ignore-scripts --no-audit --no-fund --before="$FREEZE_DATE" "$PLAYWRIGHT_PKG" >>"$INSTALL_LOG" 2>&1
+  cp "$NABOR_DIR/npm-locks/playwright/package.json" "$NABOR_DIR/npm-locks/playwright/package-lock.json" "$MCP_DIR/" 2>>"$INSTALL_LOG"
+  (cd "$MCP_DIR" && npm ci --registry https://registry.npmjs.org/ --userconfig /dev/null \
+    --ignore-scripts --no-audit --no-fund >>"$INSTALL_LOG" 2>&1)
   if [ -x "$MCP_DIR/node_modules/.bin/playwright-mcp" ]; then
-    run_to 60 "$cl" mcp add --scope user playwright -- "$MCP_DIR/node_modules/.bin/playwright-mcp" --isolated >>"$INSTALL_LOG" 2>&1
+    # --isolated: профиль браузера только в памяти (без чужих входов и cookies); адреса файлов (file://) по умолчанию закрыты;
+    # --blocked-origins закрывает локальные адреса и адрес служебных данных облака. Это не полная стена: основное правило в reminder.txt.
+    run_to 60 "$cl" mcp add --scope user playwright -- "$MCP_DIR/node_modules/.bin/playwright-mcp" --isolated \
+      --blocked-origins "http://localhost;http://127.0.0.1;http://[::1];http://169.254.169.254;http://0.0.0.0" >>"$INSTALL_LOG" 2>&1
   fi
-  if playwright_ready; then done_ playwright; else fail playwright "npm install $PLAYWRIGHT_PKG или claude mcp add"; fi
+  if playwright_ready; then done_ playwright; else fail playwright "npm ci или claude mcp add"; fi
 }
 
 install_context7() {
@@ -258,9 +274,11 @@ install_context7() {
 install_superpowers() {
   if superpowers_ready; then ok superpowers; return 0; fi
   local cl; cl="$(find_claude)" || { fail superpowers "команда claude не найдена"; return 0; }
-  run_to 180 "$cl" plugin marketplace add anthropics/claude-plugins-official >>"$INSTALL_LOG" 2>&1
-  run_to 300 "$cl" plugin install superpowers@claude-plugins-official >>"$INSTALL_LOG" 2>&1
-  if superpowers_ready; then done_ superpowers; else fail superpowers "claude plugin install superpowers@claude-plugins-official"; fi
+  command -v git >/dev/null 2>&1 || { wait_for git "нужен Git, см. раздел «Git и Node.js» навыка nabor"; return 0; }
+  # Только из репозитория автора на закреплённом теге и коммите, не из общего каталога, который меняется.
+  market_pinned "$SUPERPOWERS_SPEC" "$SUPERPOWERS_MARKET" "$SUPERPOWERS_SHA" superpowers || { fail superpowers "$MARKET_WHY"; return 0; }
+  run_to 300 "$cl" plugin install "superpowers@$SUPERPOWERS_MARKET" >>"$INSTALL_LOG" 2>&1
+  if superpowers_ready; then done_ "superpowers $SUPERPOWERS_VER"; else fail superpowers "claude plugin install superpowers@$SUPERPOWERS_MARKET"; fi
 }
 
 # ---------- плагины из маркетплейсов: память claude-mem и ECC ----------
@@ -351,6 +369,7 @@ claudemem_config() {
 }
 
 install_claudemem() {
+  # НЕ входит в основной набор: ставится только по отдельной просьбе («поставь память»). Хранит содержимое сессий на этом компьютере.
   if claudemem_ready; then ok claude-mem; return 0; fi
   local cl; cl="$(find_claude)" || { fail claude-mem "команда claude не найдена"; return 0; }
   command -v git >/dev/null 2>&1 || { wait_for git "нужен Git, см. раздел «Git и Node.js» навыка nabor"; return 0; }
@@ -383,10 +402,10 @@ install_design() {
 }
 install_audit() { skill_pinned "$AUDIT_REPO" "$AUDIT_SHA" security-audit; }
 
-# ---------- программы-помощники (на Mac через brew; без brew только по «да» человека) ----------
+# ---------- программы-помощники (только через brew; без brew ручная инструкция) ----------
 have_bun() { command -v bun >/dev/null 2>&1 || [ -x "$HOME/.bun/bin/bun" ]; }
 install_dep() {  # install_dep <uv|bun>
-  local what="$1" script url
+  local what="$1"
   case "$what" in
     uv) command -v uv >/dev/null 2>&1 && { ok uv; return 0; } ;;
     bun) have_bun && { ok bun; return 0; } ;;
@@ -396,13 +415,9 @@ install_dep() {  # install_dep <uv|bun>
     export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_ANALYTICS=1 HOMEBREW_NO_INSTALL_CLEANUP=1 HOMEBREW_NO_ENV_HINTS=1
     if [ "$what" = uv ]; then run_to 600 brew install uv >>"$INSTALL_LOG" 2>&1; else run_to 600 brew install oven-sh/bun/bun >>"$INSTALL_LOG" 2>&1; fi
   else
-    # Официальные установщики авторов: скачиваем в файл (не «в трубу»), без контрольной суммы (авторы её не публикуют).
-    # uv запускаем без правки профиля оболочки; установщик bun может дописать PATH в ~/.zshrc или ~/.bashrc.
-    script="$WORK/dep-$what.sh"
-    if [ "$what" = uv ]; then url='https://astral.sh/uv/install.sh'; else url='https://bun.sh/install'; fi
-    if curl --proto '=https' --tlsv1.2 -fsSL --max-time 60 -o "$script" "$url" >>"$INSTALL_LOG" 2>&1; then
-      if [ "$what" = uv ]; then UV_NO_MODIFY_PATH=1 run_to 300 sh "$script" >>"$INSTALL_LOG" 2>&1; else run_to 300 bash "$script" >>"$INSTALL_LOG" 2>&1; fi
-    fi
+    # Скачать и сразу выполнить чужой скрипт (curl | bash) плагин не делает никогда. Без Homebrew: ручная установка с официального сайта.
+    wait_for "$what" "нет Homebrew: поставьте $what вручную с официального сайта автора (проще всего сначала поставить Homebrew с сайта brew.sh) и напишите «поставь набор» ещё раз"
+    return 0
   fi
   if [ "$what" = uv ]; then
     if command -v uv >/dev/null 2>&1; then done_ uv; else fail uv "не поставилась: нужен интернет или Homebrew"; fi
@@ -421,11 +436,12 @@ do_check() {
   line security-audit has_skill security-audit
   line superpowers superpowers_ready
   line ecc ecc_ready
-  line claude-mem claudemem_ready
-  line playwright playwright_ready
   line context7 context7_ready
-  line agent-reach agentreach_ready
   line graphify graphify_ready
+  # по отдельной просьбе, в основной набор не входят: «опц» не ошибка
+  optional claude-mem claudemem_ready
+  optional playwright playwright_ready
+  optional agent-reach agentreach_ready
 }
 
 # Человек мог написать «не ставь набор» уже во время установки: перед каждым шагом перечитываем состояние.
@@ -433,8 +449,9 @@ declined_now() { grep -q '"status": *"declined"' "$NC_DIR/nabor.json" 2>/dev/nul
 install_all() {
   local step
   # сначала лёгкое и надёжное, потом то, что требует uv или Bun
+  # claude-mem, Playwright и Agent Reach сюда не входят: только по отдельной просьбе человека (install <имя>)
   for step in install_findskills install_humanizer install_design install_audit install_superpowers install_ecc \
-              install_playwright install_context7 install_claudemem install_agentreach install_graphify; do
+              install_context7 install_graphify; do
     if declined_now; then echo "отказ человека записан: остановил установку перед шагом $step"; return 0; fi
     "$step"
   done

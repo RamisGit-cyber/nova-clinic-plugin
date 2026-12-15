@@ -1,5 +1,5 @@
 // Проверка структуры плагина Nova Clinic: манифесты валидны, хуки только известные,
-// в плагине нет курсовых остатков, отправок наружу и секретов, у навыков есть frontmatter.
+// в плагине нет отправок наружу и секретов, нет «скачать и выполнить», набор и обновление закреплены, у навыков есть frontmatter.
 import { readFileSync, existsSync, readdirSync, statSync } from 'node:fs';
 import { join, dirname, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -35,15 +35,15 @@ check(market.plugins?.[0]?.name === 'nova-clinic' && market.plugins?.[0]?.source
 const hooks = readJson(join(plugin, 'hooks', 'hooks.json')).hooks ?? {};
 check(JSON.stringify(Object.keys(hooks).sort()) === JSON.stringify(['SessionStart', 'UserPromptSubmit']), 'hooks.json: только SessionStart и UserPromptSubmit');
 const commands = Object.values(hooks).flatMap((groups) => groups.flatMap((g) => g.hooks.map((h) => h.command)));
+check(!commands.some((c) => c.includes('--auto')), 'hooks.json: автоустановка при старте (--auto) запрещена: набор ставится только по фразе человека');
 for (const c of commands) {
-  check(/^(cat "\$\{CLAUDE_PLUGIN_ROOT\}\/hooks\/reminder\.txt"|bash "\$\{CLAUDE_PLUGIN_ROOT\}\/hooks\/kit-hook\.sh" --(notice|auto|prompt)( \|\| true)?)$/.test(c), `hooks.json: неожиданная команда: ${c}`);
+  check(/^(cat "\$\{CLAUDE_PLUGIN_ROOT\}\/hooks\/reminder\.txt"|bash "\$\{CLAUDE_PLUGIN_ROOT\}\/hooks\/kit-hook\.sh" --(notice|prompt)( \|\| true)?)$/.test(c), `hooks.json: неожиданная команда: ${c}`);
 }
 
 // файлы плагина
 const files = listFiles(root).filter((f) => !f.includes(`${root}/.git/`));
 const codeFiles = files.filter((f) => /\.(sh|mjs|js|py|ps1)$/.test(f)).map((f) => relative(root, f)).sort();
 check(JSON.stringify(codeFiles) === JSON.stringify(['plugins/nova-clinic/hooks/kit-hook.sh', 'plugins/nova-clinic/hooks/nabor.sh']), `код только kit-hook.sh и nabor.sh, найдено: ${codeFiles.join(', ')}`);
-for (const f of ['svodka-send.mjs']) check(!existsSync(join(plugin, 'hooks', f)), `${f} не должен существовать`);
 const heavy = files.filter((f) => /\.(mp3|wav|ttf|mp4|mov)$/i.test(f));
 check(heavy.length === 0, `тяжёлые медиафайлы в плагине: ${heavy.join(', ')}`);
 
@@ -56,24 +56,27 @@ for (const s of skills) {
   check(text.match(/name: ([^\n]+)/)?.[1] === s, `${s}/SKILL.md: name не совпадает с папкой`);
 }
 
-// запрещённые остатки: курс, поток, ссылки на группы, сводки, чужие клиенты, секреты
-const textFiles = files.filter((f) => /\.(md|txt|json|sh|mjs)$/.test(f));
+// запрещённые остатки: отправка наружу, секреты, IP-адреса. Дополнительные слова (имена других клиентов, названия курсов и т. п.)
+// владелец держит в локальном файле tests/banned-local.txt (по одному регулярному выражению в строке); файл не попадает в репозиторий.
+const textFiles = files.filter((f) => /\.(md|txt|json|sh|mjs)$/.test(f) && !f.endsWith('package-lock.json'));
 const banned = [
-  [/ИИнут/i, 'название курса'], [/поток\s*\d|7 поток|потока/i, 'поток'], [/домашк/i, 'домашка'], [/урок(а|у|е|ов)?\s*\d/i, 'номер урока'],
-  [/svodka|сводк[аиу] (рамису|для рамиса)|📨/i, 'сводки'], [/t\.me\/|api\.telegram\.org|telegram/i, 'Telegram'],
-  [/webhook|hooks\.slack\.com|discord\.com\/api/i, 'вебхуки'], [/Fusion|Тойбосс|Адал Азык/i, 'другие клиенты'],
+  [/t\.me\/|api\.telegram\.org|telegram/i, 'Telegram'],
+  [/webhook|hooks\.slack\.com|discord\.com\/api/i, 'вебхуки'],
   [/(sk-[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{30,}\.)/, 'похоже на ключ'],
-  [/\b\d{1,3}(\.\d{1,3}){3}\b(?<!127\.0\.0\.1)/, 'IP-адрес'],
+  [/\b\d{1,3}(\.\d{1,3}){3}\b(?<!127\.0\.0\.1)(?<!169\.254\.169\.254)(?<!0\.0\.0\.0)/, 'IP-адрес'],
 ];
+const localBanned = join(root, 'tests', 'banned-local.txt');
+if (existsSync(localBanned)) {
+  for (const line of readFileSync(localBanned, 'utf8').split('\n').map((l) => l.trim()).filter(Boolean)) banned.push([new RegExp(line, 'i'), `локальный запрет: ${line}`]);
+}
 for (const f of textFiles) {
   const rel = relative(root, f);
-  if (rel === 'NOTICE.md' || rel === 'CHANGELOG.md' || rel === 'README.md') continue; // там честная ссылка на основу плагина
   const text = readFileSync(f, 'utf8');
   for (const [re, label] of banned) check(!re.test(text), `${rel}: найдено «${label}»`);
 }
 
 // исходящие запросы: только известные адреса авторов инструментов
-const allowedHosts = /^(github\.com|raw\.githubusercontent\.com|registry\.npmjs\.org|mcp\.context7\.com|astral\.sh|bun\.sh|pypi\.org|docs\.strix\.ai|docs\.graphify\.com|graphify\.com|git-scm\.com|nodejs\.org|context7\.com|api\.github\.com|vercel\.com|supabase\.com|nova\.kg|mysite\.kg|localhost)/;
+const allowedHosts = /^(github\.com|raw\.githubusercontent\.com|registry\.npmjs\.org|mcp\.context7\.com|localhost|127\.0\.0\.1|\[::1\]|169\.254\.169\.254|0\.0\.0\.0|\$)/;
 for (const f of files.filter((x) => /\.(sh)$/.test(x))) {
   const text = readFileSync(f, 'utf8');
   for (const m of text.matchAll(/https?:\/\/([^\s"'`)\\/|]+)/g)) {
@@ -89,10 +92,32 @@ for (const f of ['kit-hook.sh', 'nabor.sh']) {
 
 // закреплённые версии на месте
 const nabor = readFileSync(join(plugin, 'hooks', 'nabor.sh'), 'utf8');
-for (const pin of ['AGENTREACH_SHA256=\'f68440550018764d935317437e404c091fa54db789d5b87c0ea80968393edd92\'', 'CLAUDEMEM_SHA=\'295342a854682d578725d1bc194806bc877fac34\'', 'ECC_SHA=\'c05b2d6614f62f6db0047669aa4eefb223d478f9\'', 'hook_profile=minimal']) {
+for (const pin of ['AGENTREACH_SHA256=\'09f4c416fafddd2d7a8c87c711002c258d5fe7e98c68d6f0f83fb1e0bf9f83d6\'', 'CLAUDEMEM_SHA=\'295342a854682d578725d1bc194806bc877fac34\'', 'ECC_SHA=\'c05b2d6614f62f6db0047669aa4eefb223d478f9\'', 'SUPERPOWERS_SHA=\'22f0b463e7a5e579904dd6211a520321035526f7\'', 'hook_profile=minimal', '--no-build']) {
   check(nabor.includes(pin), `nabor.sh: нет закрепления ${pin.slice(0, 30)}`);
 }
 check(!/latest|@main|#main/.test(nabor.replace(/#[^\n]*/g, '')), 'nabor.sh: нельзя latest и main');
+check(!/curl[^\n|]*\|\s*(ba|z)?sh|wget[^\n|]*\|\s*(ba|z)?sh|\bbash\s+-c\s+"\$\(curl/.test(nabor.replace(/#[^\n]*/g, '')), 'nabor.sh: «скачать и сразу выполнить» (curl | sh) запрещено');
+check(!/astral\.sh|bun\.sh\/install/.test(nabor.replace(/#[^\n]*/g, '')), 'nabor.sh: установщики uv/bun только через Homebrew');
+check(!/claude-plugins-official/.test(nabor.replace(/#[^\n]*/g, '')), 'nabor.sh: Superpowers не из общего каталога');
+// в основной набор не входят память, браузер и Agent Reach
+const installAll = nabor.slice(nabor.indexOf('install_all() {'), nabor.indexOf('# ---------- запуск'));
+for (const opt of ['install_claudemem', 'install_playwright', 'install_agentreach']) check(!installAll.includes(opt), `nabor.sh: ${opt} не должен входить в install_all`);
+// npm: lock-файлы с хешами и npm ci
+for (const dir of ['skills', 'playwright']) {
+  const lockPath = join(plugin, 'hooks', 'npm-locks', dir, 'package-lock.json');
+  check(existsSync(lockPath), `npm-locks/${dir}: нет package-lock.json`);
+  if (existsSync(lockPath)) {
+    const lock = readJson(lockPath);
+    const pkgs = Object.entries(lock.packages ?? {}).filter(([name]) => name !== '');
+    check(pkgs.length > 0 && pkgs.every(([, v]) => typeof v.integrity === 'string' && /^https:\/\/registry\.npmjs\.org\//.test(v.resolved ?? '')), `npm-locks/${dir}: у каждой зависимости нужны integrity и адрес реестра npm`);
+  }
+}
+check(/npm ci/.test(nabor) && !/npm install --prefix/.test(nabor), 'nabor.sh: npm только через npm ci по lock-файлу');
+// установка и обновление по тегу
+const readme = readFileSync(join(root, 'README.md'), 'utf8');
+check(/marketplace add RamisGit-cyber\/nova-clinic-plugin#v\d+\.\d+\.\d+/.test(readme), 'README: установка должна идти по тегу (#vX.Y.Z)');
+const hook = readFileSync(join(plugin, 'hooks', 'kit-hook.sh'), 'utf8');
+check(/подтверждаю обновление до/.test(hook) && !/plugin marketplace update/.test(hook), 'kit-hook.sh: обновление только по подтверждению и по тегу, без marketplace update');
 
 if (failures.length) {
   console.error(`Провалено проверок: ${failures.length}\n- ${failures.join('\n- ')}`);
