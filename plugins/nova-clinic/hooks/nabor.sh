@@ -5,7 +5,8 @@
 #   nabor.sh install-all               поставить основной набор (запускается только после фразы человека «поставь набор»)
 #   nabor.sh install <имя>             поставить один инструмент: find-skills humanizer context7 superpowers
 #                                      impeccable emil-design-eng apple-design security-audit ecc graphify
-#                                      и три по отдельной просьбе (НЕ входят в набор): claude-mem playwright agent-reach
+#                                      claude-mem agent-reach (входят в набор с 1.1.0)
+#                                      и один по отдельной просьбе (НЕ входит в набор): playwright
 #   nabor.sh deps <uv|bun>             поставить программу-помощник через Homebrew (без Homebrew: ручная инструкция, никаких curl | bash)
 #   nabor.sh claude-path               путь к программе claude (для хука)
 # Чужой код в плагине не лежит: всё ставится из первоисточников по закреплённым коммитам и версиям.
@@ -229,7 +230,7 @@ install_graphify() {
 }
 
 install_agentreach() {
-  # НЕ входит в основной набор: ставится только по отдельной просьбе человека («поставь agent reach»).
+  # Входит в основной набор с 1.1.0; отдельно ставится фразой «поставь agent reach».
   if agentreach_ready; then ok agent-reach; return 0; fi
   need_uv || return 0
   local whl="$WORK/agent_reach-1.6.2-py3-none-any.whl" got
@@ -369,7 +370,7 @@ claudemem_config() {
 }
 
 install_claudemem() {
-  # НЕ входит в основной набор: ставится только по отдельной просьбе («поставь память»). Хранит содержимое сессий на этом компьютере.
+  # Входит в основной набор с 1.1.0; отдельно ставится фразой «поставь память». Хранит содержимое сессий на этом компьютере.
   if claudemem_ready; then ok claude-mem; return 0; fi
   local cl; cl="$(find_claude)" || { fail claude-mem "команда claude не найдена"; return 0; }
   command -v git >/dev/null 2>&1 || { wait_for git "нужен Git, см. раздел «Git и Node.js» навыка nabor"; return 0; }
@@ -438,10 +439,10 @@ do_check() {
   line ecc ecc_ready
   line context7 context7_ready
   line graphify graphify_ready
-  # по отдельной просьбе, в основной набор не входят: «опц» не ошибка
-  optional claude-mem claudemem_ready
+  line claude-mem claudemem_ready
+  line agent-reach agentreach_ready
+  # по отдельной просьбе, в основной набор не входит: «опц» не ошибка
   optional playwright playwright_ready
-  optional agent-reach agentreach_ready
 }
 
 # Человек мог написать «не ставь набор» уже во время установки: перед каждым шагом перечитываем состояние.
@@ -449,9 +450,10 @@ declined_now() { grep -q '"status": *"declined"' "$NC_DIR/nabor.json" 2>/dev/nul
 install_all() {
   local step
   # сначала лёгкое и надёжное, потом то, что требует uv или Bun
-  # claude-mem, Playwright и Agent Reach сюда не входят: только по отдельной просьбе человека (install <имя>)
+  # Playwright сюда не входит: только по отдельной просьбе человека (install playwright)
+  # claude-mem и Agent Reach в наборе с 1.1.0 и стоят последними (им нужны bun и uv)
   for step in install_findskills install_humanizer install_design install_audit install_superpowers install_ecc \
-              install_context7 install_graphify; do
+              install_context7 install_graphify install_agentreach install_claudemem; do
     if declined_now; then echo "отказ человека записан: остановил установку перед шагом $step"; return 0; fi
     "$step"
   done

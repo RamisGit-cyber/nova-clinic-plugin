@@ -24,7 +24,7 @@ const readJson = (file) => {
 // манифесты
 const manifest = readJson(join(plugin, '.claude-plugin', 'plugin.json'));
 check(manifest.name === 'nova-clinic', 'plugin.json: name = nova-clinic');
-check(manifest.version === '1.0.0', 'plugin.json: version = 1.0.0');
+check(manifest.version === '1.1.0', 'plugin.json: version = 1.1.0');
 check(manifest.displayName === 'Nova Clinic — ИИ-помощник команды', 'plugin.json: displayName');
 check(!('hooks' in manifest), 'plugin.json: поля hooks быть не должно');
 const market = readJson(join(root, '.claude-plugin', 'marketplace.json'));
@@ -99,9 +99,10 @@ check(!/latest|@main|#main/.test(nabor.replace(/#[^\n]*/g, '')), 'nabor.sh: не
 check(!/curl[^\n|]*\|\s*(ba|z)?sh|wget[^\n|]*\|\s*(ba|z)?sh|\bbash\s+-c\s+"\$\(curl/.test(nabor.replace(/#[^\n]*/g, '')), 'nabor.sh: «скачать и сразу выполнить» (curl | sh) запрещено');
 check(!/astral\.sh|bun\.sh\/install/.test(nabor.replace(/#[^\n]*/g, '')), 'nabor.sh: установщики uv/bun только через Homebrew');
 check(!/claude-plugins-official/.test(nabor.replace(/#[^\n]*/g, '')), 'nabor.sh: Superpowers не из общего каталога');
-// в основной набор не входят память, браузер и Agent Reach
+// в основной набор входят память и Agent Reach, браузер не входит
 const installAll = nabor.slice(nabor.indexOf('install_all() {'), nabor.indexOf('# ---------- запуск'));
-for (const opt of ['install_claudemem', 'install_playwright', 'install_agentreach']) check(!installAll.includes(opt), `nabor.sh: ${opt} не должен входить в install_all`);
+check(!installAll.includes('install_playwright'), 'nabor.sh: install_playwright не должен входить в install_all');
+for (const req of ['install_claudemem', 'install_agentreach']) check(installAll.includes(req), `nabor.sh: ${req} должен входить в install_all`);
 // npm: lock-файлы с хешами и npm ci
 for (const dir of ['skills', 'playwright']) {
   const lockPath = join(plugin, 'hooks', 'npm-locks', dir, 'package-lock.json');

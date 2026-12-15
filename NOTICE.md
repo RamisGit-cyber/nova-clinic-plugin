@@ -15,7 +15,8 @@
 - ECC / Everything Claude Code (affaan-m, MIT);
 - graphify (Graphify-Labs, Apache-2.0);
 - Context7 (Upstash, MIT; облачный сервис по своим условиям);
-- по отдельной просьбе: claude-mem (thedotmack, Apache-2.0), Agent Reach (Panniantong, MIT), `@playwright/mcp` (Microsoft, Apache-2.0);
+- в наборе с 1.1.0: claude-mem (thedotmack, Apache-2.0), Agent Reach (Panniantong, MIT);
+- по отдельной просьбе: `@playwright/mcp` (Microsoft, Apache-2.0);
 - Strix (usestrix, Apache-2.0): плагин его не ставит, только объясняет.
 
 Источники, версии и проверенные коммиты: `plugins/nova-clinic/skills/nabor/references/istochniki.md`.
